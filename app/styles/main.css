@@ -231,7 +231,7 @@ input:focus-visible {
     border-right: 0;
 }
 
-.sidebar.is-hidden + .main .show-sidebar-button {
+#app.sidebar-collapsed .show-sidebar-button {
     display: inline-flex;
 }
 
@@ -1140,6 +1140,20 @@ body.sidebar-resizing * {
     text-align: left;
 }
 
+.preview-placeholder[hidden] {
+    display: none;
+}
+
+.preview-placeholder strong,
+.preview-placeholder span {
+    display: block;
+}
+
+.preview-placeholder span {
+    font-size: 13px;
+    margin-top: 2px;
+}
+
 .placeholder-icon {
     width: 34px;
     height: 34px;
@@ -1158,10 +1172,6 @@ body.sidebar-resizing * {
    ========================================================= */
 
 .settings-drawer {
-    width: min(400px, 90vw);
-}
-
-.developer-drawer {
     width: min(400px, 90vw);
 }
 
@@ -1235,14 +1245,6 @@ body.sidebar-resizing * {
     font-weight: 600;
     font-size: 14px;
     line-height: 1.4;
-}
-
-.setting-option-desc {
-    display: block;
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--text-muted);
-    line-height: 1.3;
 }
 
 .setting-option:hover {
@@ -1707,7 +1709,7 @@ body.app-error #app {
     display: none;
 }
 
-.sidebar.is-hidden + .main .show-sidebar-button {
+#app.sidebar-collapsed .show-sidebar-button {
     display: inline-flex;
 }
 

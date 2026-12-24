@@ -128,40 +128,46 @@ class Orchestrator:
         return out
 
     def _run_all(self, context: dict):
-        for stage in self.stages:
-            if self._stop_requested.is_set():
-                self.events.put(ProgressEvent(stage.name, StageStatus.SKIPPED, message="Cancelado por el usuario"))
-                continue
+        try:
+            for stage in self.stages:
+                if self._stop_requested.is_set():
+                    self.events.put(ProgressEvent(stage.name, StageStatus.SKIPPED, message="Cancelado por el usuario"))
+                    continue
 
-            missing = [f for f in stage.required_files() if not Path(f).exists()]
-            if missing:
-                self.events.put(ProgressEvent(
-                    stage.name, StageStatus.FAILED,
-                    message="Faltan archivos requeridos",
-                    error=f"No encontrado: {', '.join(missing)}"
-                ))
-                break  # no tiene sentido seguir si una etapa base falta
+                missing = [f for f in stage.required_files() if not Path(f).exists()]
+                if missing:
+                    self.events.put(ProgressEvent(
+                        stage.name, StageStatus.FAILED,
+                        message="Faltan archivos requeridos",
+                        error=f"No encontrado: {', '.join(missing)}"
+                    ))
+                    break  # no tiene sentido seguir si una etapa base falta
 
-            self.events.put(ProgressEvent(stage.name, StageStatus.RUNNING, message="Iniciando..."))
+                self.events.put(ProgressEvent(stage.name, StageStatus.RUNNING, message="Iniciando..."))
 
-            def report(percent: float, message: str, _stage=stage):
-                self.events.put(ProgressEvent(_stage.name, StageStatus.RUNNING, percent, message))
+                def report(percent: float, message: str, _stage=stage):
+                    self.events.put(ProgressEvent(_stage.name, StageStatus.RUNNING, percent, message))
 
-            def ask_for_stage(text, options, _stage=stage):
-                return self.ask(_stage.name, text, options)
+                def ask_for_stage(text, options, _stage=stage):
+                    return self.ask(_stage.name, text, options)
 
-            try:
-                stage.run(context, report, self._stop_requested.is_set, ask_for_stage)
-                self.events.put(ProgressEvent(stage.name, StageStatus.DONE, 100.0, "Completado"))
-            except Exception as exc:
-                self.events.put(ProgressEvent(
-                    stage.name, StageStatus.FAILED,
-                    message="Error durante la ejecución",
-                    error=f"{exc}\n{traceback.format_exc()}"
-                ))
-                break  # una etapa fallida detiene el pipeline
+                try:
+                    stage.run(context, report, self._stop_requested.is_set, ask_for_stage)
+                except Exception as exc:
+                    self.events.put(ProgressEvent(
+                        stage.name, StageStatus.FAILED,
+                        message="Error durante la ejecución",
+                        error=f"{exc}\n{traceback.format_exc()}"
+                    ))
+                    break  # una etapa fallida detiene el pipeline
 
-        self._running.clear()
+                if self._stop_requested.is_set():
+                    # La etapa volvió porque se pidió detener, no porque terminó.
+                    self.events.put(ProgressEvent(stage.name, StageStatus.SKIPPED, message="Cancelado por el usuario"))
+                else:
+                    self.events.put(ProgressEvent(stage.name, StageStatus.DONE, 100.0, "Completado"))
+        finally:
+            self._running.clear()
 
 
 if __name__ == "__main__":

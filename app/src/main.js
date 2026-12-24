@@ -6,9 +6,9 @@ import { storage } from "./core/storage.js";
 import { logger } from "./core/log.js";
 
 import { chat } from "./ui/chat.js";
-import { developer } from "./ui/developer.js";
 import { feedbackUI } from "./ui/feedback.js";
 import { input } from "./ui/input.js";
+import { jsonViewer } from "./ui/jsonViewer.js";
 import { lang } from "./ui/lang.js";
 import { modal } from "./ui/modal.js";
 import { modelSelector } from "./ui/modelSelector.js";
@@ -38,7 +38,8 @@ async function initialize() {
     modal.initialize();
 
     modelSelector.initialize({
-        modelManager
+        modelManager,
+        lang
     });
 
     sidebar.initialize({
@@ -47,7 +48,8 @@ async function initialize() {
 
     chat.initialize({
         chatManager,
-        feedbackUI
+        feedbackUI,
+        lang
     });
 
     input.initialize({
@@ -55,20 +57,28 @@ async function initialize() {
         chatManager,
         modelManager,
         chat,
-        preview
+        preview,
+        lang
     });
 
-    suggested.initialize({
+    // suggested.initialize carga su JSON por red: si falla no debe impedir
+    // que el resto de la app termine de iniciar (ya captura sus errores).
+    await suggested.initialize({
         input,
         lang
     });
 
     feedbackUI.initialize({
         feedback,
-        chatManager
+        chatManager,
+        modelManager
     });
 
     preview.initialize({
+        lang
+    });
+
+    jsonViewer.initialize({
         lang
     });
 
@@ -79,105 +89,66 @@ async function initialize() {
         sidebar
     });
 
-    developer.initialize({});
-
-    // Wire up JSON drawer
-    const viewJsonButton = document.querySelector("#view-json-button");
-    const jsonDrawer = document.querySelector("#json-drawer");
-    const closeJsonButton = document.querySelector("#close-json-button");
-
-    if (viewJsonButton && jsonDrawer && closeJsonButton) {
-        viewJsonButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "View JSON"');
-            jsonDrawer.classList.add("open");
-            jsonDrawer.setAttribute("aria-hidden", "false");
-        });
-
-        closeJsonButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "Close JSON"');
-            jsonDrawer.classList.remove("open");
-            jsonDrawer.setAttribute("aria-hidden", "true");
-        });
-    }
-
-    // Wire up Preview drawer
-    const viewPreviewButton = document.querySelector("#view-preview-button");
-    if (viewPreviewButton) {
-        viewPreviewButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "View Preview"');
+    // Botón "Ver preview" (el panel de preview es lateral, no flotante)
+    document.querySelector("#view-preview-button")?.addEventListener("click", () => {
+        logger.log("CLICK", 'clicked button "View Preview"');
+        if (preview.isOpen()) {
+            preview.hide();
+        } else {
             preview.show();
+        }
+    });
+
+    // Botón "Reiniciar conversación": vacía los mensajes del chat actual.
+    document.querySelector("#reset-button")?.addEventListener("click", async () => {
+        logger.log("CLICK", 'clicked button "Reset conversation"');
+        const current = chatManager.getCurrentConversation();
+        if (!current || current.messages.length === 0) return;
+
+        const confirmed = await modal.confirm({
+            title: lang.t("restart-ask"),
+            message: lang.t("delete-chat_undone"),
+            confirmText: lang.t("delete-chat_yes"),
+            cancelText: lang.t("delete-chat_no"),
+            danger: true
         });
-    }
+        if (!confirmed) return;
 
-    // Wire up Settings drawer
-    const settingsButton = document.querySelector("#settings-button");
-    const closeSettingsButton = document.querySelector("#close-settings-button");
-    const settingsDrawer = document.querySelector("#settings-drawer");
+        chatManager.resetConversation(current.id);
+        notifyConversationChanged();
+    });
 
-    if (settingsButton && settingsDrawer && closeSettingsButton) {
-        settingsButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "Settings"');
-            settings.show();
-        });
+    syncConversationState();
 
-        closeSettingsButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "Close Settings"');
-            settings.hide();
-        });
+    // Cambiar de conversación actualiza chat, sugerencias, preview y JSON.
+    document.addEventListener("rtg-ai:conversation-changed", syncConversationState);
 
-        // Close on click outside
-        settingsDrawer.addEventListener("click", (event) => {
-            if (event.target === settingsDrawer) {
-                settings.hide();
-            }
-        });
-    }
+    logger.log("INIT", "RtG-AI ready.");
+}
 
-    // Wire up Developer drawer
-    const developerButton = document.querySelector("#developer-button");
-    const closeDeveloperButton = document.querySelector("#close-developer-button");
-    const developerDrawer = document.querySelector("#developer-drawer");
 
-    if (developerButton && developerDrawer && closeDeveloperButton) {
-        developerButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "Developer"');
-            developer.show();
-        });
-
-        closeDeveloperButton.addEventListener("click", () => {
-            logger.log("CLICK", 'clicked button "Close Developer"');
-            developer.hide();
-        });
-
-        // Close on click outside
-        developerDrawer.addEventListener("click", (event) => {
-            if (event.target === developerDrawer) {
-                developer.hide();
-            }
-        });
-    }
-
-    await chatManager.loadCurrentConversation();
-
-    // Show/hide quick prompts based on conversation state
+/**
+ * Sincroniza lo que depende de la conversación activa:
+ * sugerencias rápidas y build mostrada en preview / JSON.
+ */
+function syncConversationState() {
     const conversation = chatManager.getCurrentConversation();
+
     if (!conversation || conversation.messages.length === 0) {
         input.showQuickPrompts();
     } else {
         input.hideQuickPrompts();
     }
 
-    // Listen for conversation changes to toggle quick prompts
-    document.addEventListener("rtg-ai:conversation-changed", () => {
-        const conv = chatManager.getCurrentConversation();
-        if (!conv || conv.messages.length === 0) {
-            input.showQuickPrompts();
-        } else {
-            input.hideQuickPrompts();
-        }
-    });
+    preview.setBuild(conversation ? chatManager.getLastBuild(conversation.id) : null);
+}
 
-    logger.log("INIT", "RtG-AI ready.");
+function notifyConversationChanged() {
+    document.dispatchEvent(
+        new CustomEvent("rtg-ai:conversation-changed", {
+            detail: { conversation: chatManager.getCurrentConversation() }
+        })
+    );
 }
 
 
@@ -189,4 +160,16 @@ initialize().catch((error) => {
     logger.error("INIT", "Failed to initialize RtG-AI", error);
 
     document.body.classList.add("app-error");
+
+    const message = document.createElement("div");
+    message.className = "error-message";
+
+    const title = document.createElement("h2");
+    title.textContent = "RtG-AI could not start";
+
+    const detail = document.createElement("p");
+    detail.textContent = String(error?.message ?? error);
+
+    message.append(title, detail);
+    document.body.appendChild(message);
 });

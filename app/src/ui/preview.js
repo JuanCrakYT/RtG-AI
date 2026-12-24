@@ -51,7 +51,18 @@ const preview = {
         this.applyTranslations();
         this.bindEvents();
 
-        await this.loadPreviewer();
+        document.addEventListener("rtg-ai:language-changed", () => {
+            this.applyTranslations();
+            this.updateObjectCount(this.currentBuild ?? []);
+        });
+
+        // La librería viene de un CDN: se carga en segundo plano. Si fallara,
+        // el resto de la app (chat, JSON, ajustes) debe seguir funcionando; el
+        // error se muestra solo al intentar renderizar.
+        this.loadPreviewer().catch((error) => {
+            logger.error("PREVIEW", "Previewer failed to load (will retry on render)", error);
+        });
+
         logger.log("INIT", "preview initialized");
     },
 
@@ -64,19 +75,19 @@ const preview = {
     },
 
     applyTranslations() {
-        if (!this.placeholder) return;
+        if (!this.placeholder || this.placeholder.dataset.state === "error") return;
 
         const title = this.placeholder.querySelector("strong");
         const instruction = this.placeholder.querySelector("span");
 
         if (title) {
-            title.textContent = this.t("no-build", "Sin build todavía");
+            title.textContent = this.t("no-build", "No build yet");
         }
 
         if (instruction) {
             instruction.textContent = this.t(
                 "no-build-instruction",
-                "Genera una build para verla aquí."
+                "Generate a build to see it here."
             );
         }
     },
@@ -230,35 +241,72 @@ const preview = {
         }
     },
 
+    /**
+     * Guarda la build actual y avisa (rtg-ai:build-changed) a quien la muestre,
+     * como el panel JSON. No dibuja nada.
+     */
+    setCurrentBuild(build) {
+        this.currentBuild = Array.isArray(build) ? build : null;
+        this.updateObjectCount(this.currentBuild ?? []);
+
+        document.dispatchEvent(
+            new CustomEvent("rtg-ai:build-changed", {
+                detail: { build: this.currentBuild }
+            })
+        );
+    },
+
+    /**
+     * Cambia la build mostrada sin marcarla como "nueva" (p. ej. al cambiar de
+     * conversación). Con null deja el preview vacío.
+     */
+    setBuild(build) {
+        if (!Array.isArray(build)) {
+            this.clear();
+            return;
+        }
+
+        this.setCurrentBuild(build);
+        this.hasPendingUpdate = false;
+        this.updateIndicator();
+
+        if (this.isOpen()) {
+            this.render(build).catch(() => {
+                // Error ya registrado y mostrado en render()
+            });
+        }
+    },
+
+    /**
+     * Genera/dibuja una build recién creada. Si el panel está cerrado, solo
+     * marca el botón de preview como "con novedades".
+     */
     async render(build) {
         if (!Array.isArray(build)) {
             throw new TypeError("RtG build must be an array.");
         }
 
-        if (!this.ready) {
-            await this.loadPreviewer();
-        }
-
-        this.currentBuild = build;
+        this.setCurrentBuild(build);
 
         if (this.isOpen()) {
             this.hasPendingUpdate = false;
             this.updateIndicator();
-            this.updateObjectCount(build);
             this.hidePlaceholder();
 
             logger.log("PREVIEW", `rendering build with ${build.length} objects`);
             try {
+                if (!this.ready) {
+                    await this.loadPreviewer();
+                }
                 await this.renderToMount(build);
                 logger.log("PREVIEW", "render completed");
             } catch (error) {
                 logger.error("PREVIEW", "Failed to render RtG build", error);
-                this.showPlaceholder("No se pudo renderizar la build.");
+                this.showError(error);
                 throw error;
             }
         } else {
             this.markPendingUpdate();
-            this.updateObjectCount(build);
         }
     },
 
@@ -290,16 +338,12 @@ const preview = {
 
     clear() {
         logger.log("PREVIEW", "cleared preview");
-        this.currentBuild = null;
         this.hasPendingUpdate = false;
         this.updateIndicator();
         this.renderGeneration++;
 
-        this.updateObjectCount([]);
-
+        this.setCurrentBuild(null);
         this.disposePreview();
-
-        this.showPlaceholder();
     },
 
     getBuild() {
@@ -313,10 +357,8 @@ const preview = {
     updateObjectCount(build) {
         if (!this.objectCount) return;
 
-        const count = build.length;
-
-        this.objectCount.textContent =
-            `${count} objeto${count === 1 ? "" : "s"}`;
+        this.objectCount.textContent = this.t("objects-count", "Objects: {n}")
+            .replace("{n}", String(build.length));
     },
 
     hidePlaceholder() {
@@ -325,13 +367,15 @@ const preview = {
         this.placeholder.hidden = true;
     },
 
-    showPlaceholder(message = "Sin build todavía") {
+    showError(error) {
         if (!this.placeholder) return;
 
+        // El placeholder se reutiliza para mostrar el error dentro del panel.
         this.placeholder.hidden = false;
-        if (message !== "Sin build todavía") {
-            this.placeholder.textContent = message;
-        }
+        this.placeholder.dataset.state = "error";
+        this.placeholder.querySelector("strong").textContent =
+            this.t("preview-error", "The build could not be rendered.");
+        this.placeholder.querySelector("span").textContent = error?.message ?? "";
     },
 
     markPendingUpdate() {
@@ -356,6 +400,9 @@ const preview = {
         this.drawer.classList.add("open");
         this.drawer.setAttribute("aria-hidden", "false");
         document.getElementById("app")?.classList.add("has-preview");
+
+        this.hasPendingUpdate = false;
+        this.updateIndicator();
 
         if (this.currentBuild) {
             this.render(this.currentBuild).catch(() => {
@@ -386,16 +433,18 @@ const preview = {
         if (this.mount) {
             this.mount.replaceChildren();
 
+            // Solo clases: los estilos viven en main.css (los inline ignoraban [hidden]).
             const placeholder = document.createElement("div");
             placeholder.className = "preview-placeholder";
-            placeholder.style.cssText = "position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 13px; color: var(--text-muted); text-align: left;";
             placeholder.innerHTML = `
-                <div class="placeholder-icon" style="width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); font-family: monospace; font-size: 17px;">+</div>
+                <div class="placeholder-icon">+</div>
                 <div>
-                    <strong data-i18n="no-build">Sin build todavía</strong>
-                    <span data-i18n="no-build-instruction">Genera una build para verla aquí.</span>
+                    <strong data-i18n="no-build"></strong>
+                    <span data-i18n="no-build-instruction"></span>
                 </div>
             `;
+            // render() lo oculta justo antes de dibujar una build.
+            placeholder.hidden = false;
             this.mount.appendChild(placeholder);
             this.placeholder = placeholder;
             this.applyTranslations();

@@ -93,6 +93,9 @@ const sidebar = {
             throw new Error("Theme button not found.");
         }
 
+        // En móvil la sidebar es un overlay: arranca cerrada para no tapar el chat.
+        this.isHidden = this.isMobile();
+
         this.restoreWidth();
         this.bindEvents();
         this.bindResizerEvents();
@@ -147,6 +150,15 @@ const sidebar = {
             this.render();
         });
 
+        document.addEventListener("rtg-ai:language-changed", () => {
+            this.render();
+            this.updateToggleLabel();
+        });
+
+        document.addEventListener("rtg-ai:theme-changed", () => {
+            this.updateThemeIcon(this.getEffectiveTheme());
+        });
+
         document.addEventListener("keydown", (event) => {
             if (event.key !== "Escape") return;
 
@@ -174,14 +186,9 @@ const sidebar = {
 
         const isHidden = this.isHidden;
 
-        this.toggleButton.setAttribute(
-            "aria-label",
-            isHidden ? "Mostrar conversaciones" : "Ocultar conversaciones"
-        );
-        this.toggleButton.setAttribute(
-            "title",
-            isHidden ? "Mostrar conversaciones" : "Ocultar conversaciones"
-        );
+        const label = lang.t(isHidden ? "show-conversations" : "hide-conversations");
+        this.toggleButton.setAttribute("aria-label", label);
+        this.toggleButton.setAttribute("title", label);
     },
 
     toggle() {
@@ -238,8 +245,9 @@ const sidebar = {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "conversation-button";
-        button.textContent = conversation.title || "Nueva conversación";
-        button.title = conversation.title || "Nueva conversación";
+        const title = conversation.title || lang.t("new-chat");
+        button.textContent = title;
+        button.title = title;
 
         button.addEventListener("click", () => {
             this.selectConversation(conversation.id);
@@ -265,24 +273,19 @@ const sidebar = {
     },
 
     bindDragEvents(item, conversation) {
-        const button = item.querySelector(".conversation-button");
-
         const onPointerDown = (event) => {
-            // Only handle primary pointer (left click / touch)
+            // Solo puntero primario (clic izquierdo / dedo)
             if (event.button !== 0 && event.pointerType !== "touch") return;
+            if (this.dragState) return;
 
-            // Ignore if target is the button but it's a click (will be handled by click)
-            // We need to distinguish between click and drag
             this.dragState = {
                 conversationId: conversation.id,
                 item,
-                button,
+                pointerId: event.pointerId,
                 startX: event.clientX,
                 startY: event.clientY,
                 currentX: event.clientX,
-                isDragging: false,
-                hasMoved: false,
-                startTime: Date.now()
+                isDragging: false
             };
 
             this.boundDragMove = this.onDragMove.bind(this);
@@ -292,28 +295,24 @@ const sidebar = {
             document.addEventListener("pointerup", this.boundDragEnd);
             document.addEventListener("pointercancel", this.boundDragEnd);
 
-            // Capture pointer to continue receiving events
-            item.setPointerCapture(event.pointerId);
-
-            // Prevent text selection during drag
-            event.preventDefault();
+            // OJO: no se llama preventDefault() ni setPointerCapture() aquí.
+            // Capturar el puntero desde el pointerdown redirige el "click" al
+            // contenedor y el botón de la conversación dejaba de responder.
+            // La captura se pide solo cuando el gesto ya es un arrastre.
         };
 
-        const onClick = (event) => {
-            // If we dragged, don't trigger click
-            if (this.dragState?.hasMoved) {
+        // Si el gesto fue un arrastre, el "click" que el navegador dispara al
+        // soltar no debe seleccionar la conversación.
+        const onClickCapture = (event) => {
+            if (item.dataset.suppressClick === "true") {
                 event.preventDefault();
                 event.stopPropagation();
-                return false;
+                delete item.dataset.suppressClick;
             }
-            // Normal click - let the button's click handler handle it
         };
 
         item.addEventListener("pointerdown", onPointerDown);
-        button.addEventListener("click", onClick);
-
-        // Store handlers for cleanup if needed
-        item._dragHandlers = { onPointerDown, onClick };
+        item.addEventListener("click", onClickCapture, true);
     },
 
     onDragMove(event) {
@@ -333,9 +332,13 @@ const sidebar = {
                 this.dragState.isDragging = true;
                 item.classList.add("dragging");
                 document.body.style.userSelect = "none";
+                try {
+                    item.setPointerCapture(this.dragState.pointerId);
+                } catch (error) {
+                    // El puntero ya no está activo; no es crítico.
+                }
             }
 
-            this.dragState.hasMoved = true;
             this.dragState.currentX = event.clientX;
 
             // Only allow rightward drag (positive deltaX)
@@ -357,47 +360,48 @@ const sidebar = {
     onDragEnd(event) {
         if (!this.dragState) return;
 
-        const { item, conversationId, isDragging, currentX, startX } = this.dragState;
+        const { item, conversationId, isDragging, currentX, startX, pointerId } = this.dragState;
         const deltaX = currentX - startX;
 
-        // Clean up
         document.removeEventListener("pointermove", this.boundDragMove);
         document.removeEventListener("pointerup", this.boundDragEnd);
         document.removeEventListener("pointercancel", this.boundDragEnd);
 
         try {
-            item.releasePointerCapture(event.pointerId);
-        } catch (e) {
-            // Ignore
+            item.releasePointerCapture(pointerId);
+        } catch (error) {
+            // Ya estaba liberado
         }
 
         document.body.style.userSelect = "";
-
         item.classList.remove("dragging");
+        this.dragState = null;
 
-        if (isDragging && deltaX >= this.DELETE_THRESHOLD) {
-            // Trigger delete confirmation flow
-            item.classList.remove("swipe-delete-ready");
-            item.style.transform = "";
-            this.confirmDeleteConversation(conversationId);
-        } else {
-            // Animate back to original position
-            item.style.transition = "transform var(--transition-fast)";
-            item.style.transform = "";
-            item.classList.remove("swipe-delete-ready");
-
-            setTimeout(() => {
-                item.style.transition = "";
-            }, 200);
+        if (isDragging) {
+            // Marca para ignorar el click sintético posterior al arrastre.
+            item.dataset.suppressClick = "true";
+            setTimeout(() => delete item.dataset.suppressClick, 0);
         }
 
-        this.dragState = null;
+        const shouldDelete = isDragging && event.type !== "pointercancel" && deltaX >= this.DELETE_THRESHOLD;
+
+        item.style.transition = "transform var(--transition-fast)";
+        item.style.transform = "";
+        item.classList.remove("swipe-delete-ready");
+        setTimeout(() => {
+            item.style.transition = "";
+        }, 200);
+
+        if (shouldDelete) {
+            this.confirmDeleteConversation(conversationId);
+        }
     },
 
     cancelDrag() {
         if (!this.dragState) return;
 
         const { item } = this.dragState;
+        // Un scroll vertical empieza antes que cualquier captura de puntero.
 
         document.removeEventListener("pointermove", this.boundDragMove);
         document.removeEventListener("pointerup", this.boundDragEnd);
@@ -418,74 +422,67 @@ const sidebar = {
     },
 
     async confirmDeleteConversation(conversationId) {
-        logger.log("MODAL", `opened delete confirmation for ${conversationId}`);
         const conversation = this.chatManager.conversations.find((c) => c.id === conversationId);
         if (!conversation) return;
 
-        const messageCount = conversation.messages.length;
+        // Evita abrir dos flujos de borrado a la vez (p. ej. dos arrastres seguidos).
+        if (modal.isOpen() || this._deleting) return;
+        this._deleting = true;
 
-        // First confirmation: Yes/No
-        const confirmed = await modal.confirm({
-            title: lang.t("delete-chat_ask"),
-            message: lang.t("delete-chat_undone"),
-            confirmText: lang.t("delete-chat_yes"),
-            cancelText: lang.t("delete-chat_no"),
-            danger: true,
-            icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>`
-        });
+        try {
+            logger.log("MODAL", `opened delete confirmation for ${conversationId}`);
+            const messageCount = conversation.messages.length;
 
-        if (!confirmed) {
-            logger.log("MODAL", "user cancelled delete confirmation");
-            return;
+            // Paso 1: Sí / No
+            const confirmed = await modal.confirm({
+                title: lang.t("delete-chat_ask"),
+                message: lang.t("delete-chat_undone"),
+                confirmText: lang.t("delete-chat_yes"),
+                cancelText: lang.t("delete-chat_no"),
+                danger: true,
+                icon: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>`
+            });
+
+            if (!confirmed) return;
+
+            // Paso 2: escribir la cantidad de mensajes
+            const mismatch = lang.t("delete-chat_mismatch");
+            const left = escapeHtml(lang.t("delete-chat_write-left"));
+            const right = escapeHtml(lang.t("delete-chat_write-right"));
+
+            const typed = await modal.prompt({
+                title: lang.t("delete-chat_ask"),
+                messageHtml: `${left}<strong>${messageCount}</strong>${right}`,
+                placeholder: String(messageCount),
+                confirmText: lang.t("delete-chat_yes"),
+                cancelText: lang.t("delete-chat_cancel"),
+                validate: (value) => value.trim() === String(messageCount) || mismatch
+            });
+
+            if (typed === null) return;
+
+            logger.log("MODAL", "count verification passed, deleting conversation");
+            this.deleteConversation(conversationId);
+        } finally {
+            this._deleting = false;
         }
-
-        logger.log("MODAL", "user confirmed delete, opening count verification");
-
-        // Second confirmation: type message count
-        const writeLeft = lang.t("delete-chat_write-left");
-        const writeRight = lang.t("delete-chat_write-right");
-        const mismatchMessage = lang.t("delete-chat_mismatch");
-
-        const inputResult = await modal.prompt({
-            title: lang.t("delete-chat_ask"),
-            message: `${writeLeft}<strong>${messageCount}</strong>${writeRight}`,
-            placeholder: String(messageCount),
-            inputType: "number",
-            confirmText: lang.t("delete-chat_yes"),
-            cancelText: lang.t("delete-chat_cancel"),
-            validate: (value) => {
-                // Strict validation: only digits, exactly matching messageCount
-                if (!/^\d+$/.test(value)) return mismatchMessage;
-                return value === String(messageCount);
-            },
-            errorMessage: mismatchMessage
-        });
-
-        if (inputResult === null) {
-            // User cancelled
-            logger.log("MODAL", "user cancelled count verification");
-            return;
-        }
-
-        // User entered correct number - delete the conversation
-        logger.log("MODAL", "count verification passed, deleting conversation");
-        this.deleteConversation(conversationId);
     },
 
     deleteConversation(conversationId) {
         const wasCurrent = this.chatManager.currentConversationId === conversationId;
         const deleted = this.chatManager.deleteConversation(conversationId);
+        if (!deleted) return;
 
-        if (deleted) {
-            this.render();
+        // Si no queda ninguna conversación, se crea una vacía para no dejar
+        // el chat mostrando mensajes de la conversación borrada.
+        if (wasCurrent && !this.chatManager.getCurrentConversation()) {
+            this.chatManager.createConversation();
+        }
 
-            // If the deleted conversation was the current one, notify about change
-            if (wasCurrent) {
-                const newCurrent = this.chatManager.getCurrentConversation();
-                if (newCurrent) {
-                    this.dispatchConversationChanged(newCurrent);
-                }
-            }
+        this.render();
+
+        if (wasCurrent) {
+            this.dispatchConversationChanged(this.chatManager.getCurrentConversation());
         }
     },
 
@@ -561,39 +558,59 @@ const sidebar = {
        Theme handling
        ========================================================= */
 
+    getSavedTheme() {
+        try {
+            return localStorage.getItem("rtg-ai:theme");
+        } catch (error) {
+            return null;
+        }
+    },
+
+    // "auto" se resuelve con la preferencia del sistema; light/dark son directos.
+    getEffectiveTheme() {
+        const attribute = document.documentElement.getAttribute("data-theme");
+        if (attribute === "light" || attribute === "dark") return attribute;
+        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    },
+
     applyTheme() {
-        const savedTheme = localStorage.getItem("rtg-ai:theme");
-        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        const theme = savedTheme || (prefersDark ? "dark" : "light");
+        const saved = this.getSavedTheme();
+        const theme = ["light", "dark", "auto"].includes(saved) ? saved : "auto";
 
         document.documentElement.setAttribute("data-theme", theme);
-        this.updateThemeIcon(theme);
+        this.updateThemeIcon(this.getEffectiveTheme());
+
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+            this.updateThemeIcon(this.getEffectiveTheme());
+        });
     },
 
     toggleTheme() {
-        const currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
-        const newTheme = currentTheme === "dark" ? "light" : "dark";
+        const newTheme = this.getEffectiveTheme() === "dark" ? "light" : "dark";
 
         document.documentElement.setAttribute("data-theme", newTheme);
-        localStorage.setItem("rtg-ai:theme", newTheme);
+        try {
+            localStorage.setItem("rtg-ai:theme", newTheme);
+        } catch (error) {
+            // Sin almacenamiento: el tema vale solo para esta sesión.
+        }
         this.updateThemeIcon(newTheme);
+
+        document.dispatchEvent(
+            new CustomEvent("rtg-ai:theme-changed", { detail: { theme: newTheme } })
+        );
     },
 
     updateThemeIcon(theme) {
         if (!this.themeButton) return;
 
+        const effective = theme === "light" || theme === "dark" ? theme : this.getEffectiveTheme();
         const sunIcon = this.themeButton.querySelector(".icon-sun");
         const moonIcon = this.themeButton.querySelector(".icon-moon");
 
-        if (theme === "dark") {
-            sunIcon.style.display = "block";
-            moonIcon.style.display = "none";
-            this.themeButton.setAttribute("aria-label", "Cambiar a tema claro");
-        } else {
-            sunIcon.style.display = "none";
-            moonIcon.style.display = "block";
-            this.themeButton.setAttribute("aria-label", "Cambiar a tema oscuro");
-        }
+        // El icono muestra a qué tema se va a cambiar.
+        sunIcon.style.display = effective === "dark" ? "block" : "none";
+        moonIcon.style.display = effective === "dark" ? "none" : "block";
     },
 
     openSettings() {
@@ -786,6 +803,8 @@ const sidebar = {
     },
 
     applyResponsiveState() {
+        document.getElementById("app")?.classList.toggle("sidebar-collapsed", this.isHidden);
+
         if (this.isMobile()) {
             this.sidebarElement.classList.add("is-overlay");
 
@@ -818,5 +837,14 @@ const sidebar = {
         this.updateToggleLabel();
     }
 };
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+}
 
 export { sidebar };

@@ -5,8 +5,9 @@ Escanea dev/json/*.json, compara objetos y propiedades contra dev/tokens.json,
 y registra lo desconocido en dev/unknown-properties.json.
 
 Reglas clave:
-- Nunca clasifica automáticamente como "Integer" (regla semántica del proyecto).
-- Números decimales van a Human.Number para revisión manual, nunca se asumen.
+- Nunca clasifica automáticamente como "Integer" (regla semántica del proyecto):
+  un número entero (3 o 3.0) es ambiguo y va a Human.Integer para revisión manual.
+- Un decimal real (12.5) no puede ser Integer, así que va a Auto.Number.
 - No sobreescribe clasificaciones ya hechas a mano en corridas anteriores.
 - LocalType: por cada tipo de objeto, qué TipoLocal usa él mismo en sus conexiones.
 - LocalIDs: por cada tipo de objeto, qué PuntoPadre (numéricos) se observó que
@@ -61,11 +62,6 @@ def already_tracked(prop_name, unknown_data):
             if prop_name in bucket:
                 return True
     return False
-
-
-def is_decimal(value):
-    """True si el número tiene parte decimal real (12.5), no si es 10.0."""
-    return isinstance(value, float) and not value.is_integer()
 
 
 def classify_value(value):

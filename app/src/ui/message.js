@@ -1,6 +1,7 @@
 function createMessageElement(message, options = {}) {
     const {
-        onFeedback = null
+        onFeedback = null,
+        t = (key, fallback) => fallback ?? key
     } = options;
 
     const element = document.createElement("article");
@@ -13,14 +14,14 @@ function createMessageElement(message, options = {}) {
 
     const role = document.createElement("span");
     role.className = "message-role";
-    role.textContent = getRoleLabel(message.role);
+    role.textContent = getRoleLabel(message.role, t);
 
     header.appendChild(role);
 
     const content = document.createElement("div");
     content.className = "message-content";
 
-    renderContent(content, message.content ?? "");
+    renderContent(content, message.content ?? "", t);
 
     element.appendChild(header);
     element.appendChild(content);
@@ -31,7 +32,8 @@ function createMessageElement(message, options = {}) {
     if (message.role === "assistant" && onFeedback) {
         const feedback = createFeedbackButtons(
             message,
-            onFeedback
+            onFeedback,
+            t
         );
 
         element.appendChild(feedback);
@@ -41,24 +43,24 @@ function createMessageElement(message, options = {}) {
 }
 
 
-function getRoleLabel(role) {
+function getRoleLabel(role, t) {
     switch (role) {
         case "user":
-            return "Tú";
+            return t("role-user");
 
         case "assistant":
             return "RtG-AI";
 
         case "system":
-            return "Sistema";
+            return t("role-system");
 
         default:
-            return role ?? "Mensaje";
+            return role ?? "";
     }
 }
 
 
-function renderContent(container, content) {
+function renderContent(container, content, t) {
     const text = String(content);
 
     /*
@@ -78,7 +80,7 @@ function renderContent(container, content) {
         }
 
         if (part.startsWith("```") && part.endsWith("```")) {
-            renderCodeBlock(container, part);
+            renderCodeBlock(container, part, t);
         } else {
             renderText(container, part);
         }
@@ -114,7 +116,7 @@ function renderText(container, text) {
 }
 
 
-function renderCodeBlock(container, fencedCode) {
+function renderCodeBlock(container, fencedCode, t) {
     const lines = fencedCode.split("\n");
 
     /*
@@ -145,16 +147,16 @@ function renderCodeBlock(container, fencedCode) {
 
     copyButton.type = "button";
     copyButton.className = "code-copy-button";
-    copyButton.textContent = "Copiar";
+    copyButton.textContent = t("copy-json");
 
     copyButton.addEventListener("click", async () => {
         try {
             await navigator.clipboard.writeText(code);
 
-            copyButton.textContent = "Copiado";
+            copyButton.textContent = t("copied");
 
             setTimeout(() => {
-                copyButton.textContent = "Copiar";
+                copyButton.textContent = t("copy-json");
             }, 1200);
         } catch (error) {
             console.error(
@@ -178,20 +180,22 @@ function renderCodeBlock(container, fencedCode) {
 }
 
 
-function createFeedbackButtons(message, onFeedback) {
+function createFeedbackButtons(message, onFeedback, t) {
     const container = document.createElement("div");
 
     container.className = "message-feedback";
 
     const upButton = createFeedbackButton(
         "👍",
-        "Positiva",
+        t("feedback-up"),
+        1,
         message.feedback === 1
     );
 
     const downButton = createFeedbackButton(
         "👎",
-        "Negativa",
+        t("feedback-down"),
+        -1,
         message.feedback === -1
     );
 
@@ -213,12 +217,14 @@ function createFeedbackButtons(message, onFeedback) {
 function createFeedbackButton(
     icon,
     label,
+    rating,
     active
 ) {
     const button = document.createElement("button");
 
     button.type = "button";
     button.className = "feedback-button";
+    button.dataset.rating = String(rating);
 
     if (active) {
         button.classList.add("active");

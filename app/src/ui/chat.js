@@ -4,12 +4,14 @@ import { logger } from "../core/log.js";
 const chat = {
     chatManager: null,
     feedbackUI: null,
+    lang: null,
     container: null,
 
-    initialize({ chatManager, feedbackUI }) {
+    initialize({ chatManager, feedbackUI, lang }) {
         logger.log("INIT", "chat initializing");
         this.chatManager = chatManager;
         this.feedbackUI = feedbackUI;
+        this.lang = lang;
         this.container = document.querySelector("#chat-messages");
 
         if (!this.container) {
@@ -19,6 +21,11 @@ const chat = {
         this.render();
 
         document.addEventListener("rtg-ai:conversation-changed", () => {
+            this.render();
+        });
+
+        // Los textos de cada mensaje (rol, copiar...) dependen del idioma.
+        document.addEventListener("rtg-ai:language-changed", () => {
             this.render();
         });
         logger.log("INIT", "chat initialized");
@@ -39,13 +46,14 @@ const chat = {
             this.renderMessage(message, false);
         }
 
-        this.scrollToBottom();
+        this.scrollToBottom(false);
     },
 
     renderMessage(message, scroll = true) {
         if (!this.container) return;
 
         const element = createMessageElement(message, {
+            t: (key, fallback) => this.lang?.t(key, fallback) ?? fallback ?? key,
             onFeedback: (messageData, rating) => {
                 this.handleFeedback(messageData, rating);
             }
@@ -79,12 +87,12 @@ const chat = {
         }
     },
 
-    scrollToBottom() {
+    scrollToBottom(smooth = true) {
         if (!this.container) return;
 
         this.container.scrollTo({
             top: this.container.scrollHeight,
-            behavior: "smooth"
+            behavior: smooth ? "smooth" : "auto"
         });
     },
 

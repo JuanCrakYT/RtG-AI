@@ -10,6 +10,7 @@
         content="RtG-AI — Generative AI for Road to Gramby's builds."
     >
 
+    <link rel="icon" type="image/svg+xml" href="./assets/logo/RtG-AI_dark.svg">
     <link rel="stylesheet" href="./styles/main.css">
 </head>
 
@@ -17,8 +18,8 @@
     <div id="app">
 
         <!-- Sidebar -->
-        <aside id="sidebar" class="sidebar" aria-hidden="false" role="complementary" aria-label="Conversaciones">
-            <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Redimensionar panel de conversaciones" tabindex="0"></div>
+        <aside id="sidebar" class="sidebar" aria-hidden="false" role="complementary" aria-label="Conversations" data-i18n-aria="chats">
+            <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize conversations panel" data-i18n-aria="resize-sidebar" tabindex="0"></div>
 
             <header class="sidebar-header">
                 <div class="brand">
@@ -33,6 +34,8 @@
                         type="button"
                         aria-label="Ocultar conversaciones"
                         title="Ocultar conversaciones"
+                        data-i18n-aria="hide-conversations"
+                        data-i18n-title="hide-conversations"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                     </button>
@@ -43,6 +46,8 @@
                         type="button"
                         aria-label="Nueva conversación"
                         title="Nueva conversación"
+                        data-i18n-aria="new-chat"
+                        data-i18n-title="new-chat"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
                     </button>
@@ -50,7 +55,7 @@
             </header>
 
             <div class="sidebar-content">
-                <section class="sidebar-section" aria-label="Nueva conversación">
+                <section class="sidebar-section" aria-label="Nueva conversación" data-i18n-aria="new-chat">
                     <button
                         id="new-chat"
                         class="new-chat-button"
@@ -61,7 +66,7 @@
                     </button>
                 </section>
 
-                <section class="sidebar-section conversations-section" aria-label="Conversaciones recientes">
+                <section class="sidebar-section conversations-section" aria-label="Conversaciones recientes" data-i18n-aria="recent">
                     <div class="section-label" data-i18n="recent">RECIENTES</div>
 
                     <div id="conversation-list" class="conversation-list" role="list">
@@ -77,18 +82,11 @@
                         class="footer-button"
                         type="button"
                         aria-label="Configuración"
+                        title="Configuración"
+                        data-i18n-aria="settings"
+                        data-i18n-title="settings"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 21.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                    </button>
-
-                    <button
-                        id="developer-button"
-                        class="footer-button"
-                        type="button"
-                        aria-label="Panel de desarrollador"
-                        title="Panel de desarrollador"
-                    >
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><path d="M8 6L12 2"/></svg>
                     </button>
 
                     <button
@@ -96,6 +94,9 @@
                         class="footer-button"
                         type="button"
                         aria-label="Cambiar tema"
+                        title="Cambiar tema"
+                        data-i18n-aria="toggle-theme"
+                        data-i18n-title="toggle-theme"
                     >
                         <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
                         <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -126,6 +127,8 @@
                         type="button"
                         aria-label="Mostrar conversaciones"
                         title="Mostrar conversaciones"
+                        data-i18n-aria="show-conversations"
+                        data-i18n-title="show-conversations"
                     >
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
                     </button>
@@ -145,6 +148,8 @@
                             type="button"
                             aria-label="Ver JSON"
                             title="Ver JSON"
+                            data-i18n-aria="see-json"
+                            data-i18n-title="see-json"
                         >
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v20M23 12l-5 5M23 12l-5-5M2 12h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H2"/></svg>
                         </button>
@@ -155,6 +160,8 @@
                             type="button"
                             aria-label="Ver vista previa"
                             title="Ver vista previa"
+                            data-i18n-aria="see-preview"
+                            data-i18n-title="see-preview"
                         >
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         </button>
@@ -165,6 +172,8 @@
                             type="button"
                             aria-label="Reiniciar conversación"
                             title="Reiniciar conversación"
+                            data-i18n-aria="restart"
+                            data-i18n-title="restart"
                         >
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
                         </button>
@@ -177,6 +186,7 @@
                     class="chat-messages"
                     aria-live="polite"
                     aria-label="Conversación"
+                    data-i18n-aria="chat-label"
                 >
                     <!-- Messages are inserted by chat.js -->
                 </div>
@@ -186,18 +196,21 @@
                     id="quick-prompts"
                     class="quick-prompts"
                     aria-label="Sugerencias rápidas"
+                    data-i18n-aria="quick-prompts-label"
                 >
                     <!-- Suggested prompts are inserted by suggested.js -->
                 </div>
 
                 <!-- Input / Composer -->
-                <div class="composer" role="form" aria-label="Entrada de chat">
+                <div class="composer" role="form" aria-label="Entrada de chat" data-i18n-aria="composer-label">
                     <div class="composer-inner">
                         <textarea
                             id="chat-input"
                             rows="1"
                             placeholder="Describe lo que quieres construir..."
                             aria-label="Mensaje"
+                            data-i18n-placeholder="placeholder"
+                            data-i18n-aria="placeholder"
                         ></textarea>
 
                         <div class="composer-footer">
@@ -211,6 +224,7 @@
                                 type="button"
                                 disabled
                                 aria-label="Enviar"
+                                data-i18n-aria="send-button"
                             >
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                             </button>
@@ -234,11 +248,12 @@
             aria-hidden="true"
             role="dialog"
             aria-label="Vista previa"
+            data-i18n-aria="see-preview"
         >
             <header class="json-header">
                 <div>
                     <span class="panel-label">PREVIEW</span>
-                    <span id="object-count">0 objetos</span>
+                    <span id="object-count"></span>
                 </div>
 
                 <button
@@ -246,6 +261,7 @@
                     class="icon-button"
                     type="button"
                     aria-label="Cerrar vista previa"
+                    data-i18n-aria="close"
                 >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                 </button>
@@ -262,18 +278,10 @@
                 </button>
             </div>
 
-            <div
-                id="rtg-preview"
-                class="preview-container"
-                style="flex: 1; min-height: 0; position: relative; overflow: hidden; background-color: #0b0d10;"
-            >
-                <div
-                    id="rtg-preview-mount"
-                    class="preview-mount"
-                    style="width: 100%; height: 100%; position: relative;"
-                >
-                    <div class="preview-placeholder" style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 13px; color: var(--text-muted); text-align: left;">
-                        <div class="placeholder-icon" style="width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); font-family: monospace; font-size: 17px;">+</div>
+            <div id="rtg-preview" class="preview-container">
+                <div id="rtg-preview-mount" class="preview-mount">
+                    <div class="preview-placeholder">
+                        <div class="placeholder-icon">+</div>
                         <div>
                             <strong data-i18n="no-build">Sin build todavía</strong>
                             <span data-i18n="no-build-instruction">Genera una build para verla aquí.</span>
@@ -294,7 +302,7 @@
             <header class="json-header">
                 <div>
                     <span class="panel-label">BUILD JSON</span>
-                    <span id="json-object-count">0 objetos</span>
+                    <span id="json-object-count"></span>
                 </div>
 
                 <button
@@ -302,6 +310,7 @@
                     class="icon-button"
                     type="button"
                     aria-label="Cerrar JSON"
+                    data-i18n-aria="close"
                 >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                 </button>
@@ -340,6 +349,7 @@
             aria-hidden="true"
             role="dialog"
             aria-label="Configuración"
+            data-i18n-aria="settings"
         >
             <header class="json-header">
                 <div>
@@ -351,12 +361,13 @@
                     class="icon-button"
                     type="button"
                     aria-label="Cerrar configuración"
+                    data-i18n-aria="close"
                 >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                 </button>
             </header>
 
-            <div class="settings-content" role="list" aria-label="Opciones de configuración">
+            <div class="settings-content">
                 <!-- Theme section -->
                 <section class="settings-section" aria-labelledby="theme-heading">
                     <h2 id="theme-heading" class="settings-section-title" data-i18n="theme">Tema</h2>
@@ -365,7 +376,6 @@
                             type="button"
                             class="setting-option"
                             data-theme="auto"
-                            role="listitem"
                             aria-pressed="false"
                         >
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
@@ -375,7 +385,6 @@
                             type="button"
                             class="setting-option"
                             data-theme="light"
-                            role="listitem"
                             aria-pressed="false"
                         >
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
@@ -385,7 +394,6 @@
                             type="button"
                             class="setting-option"
                             data-theme="dark"
-                            role="listitem"
                             aria-pressed="false"
                         >
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -398,7 +406,7 @@
                 <section class="settings-section" aria-labelledby="language-heading">
                     <h2 id="language-heading" class="settings-section-title" data-i18n="language">Idioma</h2>
                     <div class="settings-options">
-                        <select id="language-select" class="setting-select" aria-label="Seleccionar idioma">
+                        <select id="language-select" class="setting-select" aria-label="Seleccionar idioma" data-i18n-aria="language">
                             <!-- Options populated by settings.js -->
                         </select>
                     </div>
@@ -408,7 +416,7 @@
                 <section class="settings-section" aria-labelledby="model-heading">
                     <h2 id="model-heading" class="settings-section-title" data-i18n="model">Modelo</h2>
                     <div class="settings-options">
-                        <select id="settings-model-select" class="setting-select" aria-label="Seleccionar modelo">
+                        <select id="settings-model-select" class="setting-select" aria-label="Seleccionar modelo" data-i18n-aria="select-model">
                             <!-- Options populated by modelSelector.js -->
                         </select>
                     </div>
@@ -422,7 +430,6 @@
                             type="button"
                             class="setting-option danger"
                             id="clear-conversations-button"
-                            role="listitem"
                         >
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                             <span data-i18n="clear-all-chats">Eliminar todas las conversaciones</span>
@@ -438,50 +445,6 @@
                             <span class="setting-info-label" data-i18n="version">Versión</span>
                             <span class="setting-info-value" id="app-version">0.1.0</span>
                         </div>
-                    </div>
-                </section>
-            </div>
-        </aside>
-
-        <!-- Developer drawer -->
-        <aside
-            id="developer-drawer"
-            class="json-drawer developer-drawer"
-            aria-hidden="true"
-            role="dialog"
-            aria-label="Developer Panel"
-        >
-            <header class="json-header">
-                <div>
-                    <span class="panel-label">DEVELOPER</span>
-                </div>
-
-                <button
-                    id="close-developer-button"
-                    class="icon-button"
-                    type="button"
-                    aria-label="Cerrar panel de desarrollador"
-                >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-                </button>
-            </header>
-
-            <div class="settings-content" role="list" aria-label="Opciones de desarrollador">
-                <section class="settings-section" aria-labelledby="dev-local-heading">
-                    <h2 id="dev-local-heading" class="settings-section-title" data-i18n="dev-local-title">Local Development</h2>
-                    <div class="settings-options">
-                        <a
-                            href="rtgai://run"
-                            id="run-locally-button"
-                            class="setting-option"
-                            role="listitem"
-                        >
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                            <div>
-                                <strong data-i18n="run-locally">Run locally</strong>
-                                <span class="setting-option-desc" data-i18n="run-locally-desc">Opens RtG-AI on your computer via the rtgai:// protocol</span>
-                            </div>
-                        </a>
                     </div>
                 </section>
             </div>

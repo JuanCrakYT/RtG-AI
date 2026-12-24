@@ -5,9 +5,12 @@ const modelSelector = {
     selectElement: null,
     headerContainer: null,
 
-    initialize({ modelManager }) {
+    lang: null,
+
+    initialize({ modelManager, lang }) {
         logger.log("INIT", "modelSelector initializing");
         this.modelManager = modelManager;
+        this.lang = lang;
         this.headerContainer = document.querySelector("#header-model-selector");
 
         if (!this.headerContainer) {
@@ -15,7 +18,14 @@ const modelSelector = {
         }
 
         this.render();
-        this.bindEvents();
+
+        // Si el modelo cambia desde Ajustes, este selector se sincroniza.
+        document.addEventListener("rtg-ai:model-selected", () => {
+            const current = this.modelManager.getCurrent();
+            if (this.selectElement && current) this.selectElement.value = current.id;
+        });
+        document.addEventListener("rtg-ai:language-changed", () => this.render());
+
         logger.log("INIT", "modelSelector initialized");
     },
 
@@ -24,25 +34,24 @@ const modelSelector = {
         const currentModel = this.modelManager.getCurrent();
 
         this.headerContainer.innerHTML = `
-            <select id="model-selector" aria-label="Seleccionar modelo">
+            <select id="model-selector" aria-label="${escapeHtml(this.label())}">
                 ${models.map(model => `
-                    <option value="${model.id}" ${currentModel?.id === model.id ? "selected" : ""} ${!model.available ? "disabled" : ""}>
-                        ${model.name}
+                    <option value="${escapeHtml(model.id)}" ${currentModel?.id === model.id ? "selected" : ""} ${!model.available ? "disabled" : ""}>
+                        ${escapeHtml(model.name)}
                     </option>
                 `).join("")}
             </select>
         `;
 
         this.selectElement = document.querySelector("#model-selector");
-    },
-
-    bindEvents() {
-        if (!this.selectElement) return;
-
-        this.selectElement.addEventListener("change", async () => {
+        this.selectElement?.addEventListener("change", async () => {
             logger.log("CLICK", `changed model to ${this.selectElement.value}`);
             await this.select(this.selectElement.value);
         });
+    },
+
+    label() {
+        return this.lang?.t("select-model", "Select model") ?? "Select model";
     },
 
     async select(modelId) {
@@ -79,5 +88,14 @@ const modelSelector = {
         return this.modelManager.getCurrent();
     }
 };
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+}
 
 export { modelSelector };

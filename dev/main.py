@@ -7,7 +7,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import pygame
 from pipeline.orchestrator import Orchestrator, StageStatus
 from pipeline.stages import build_pipeline
 
@@ -29,6 +28,15 @@ class StageView:
     def __init__(self, name):
         self.name, self.status, self.percent = name, None, 0.0
         self.message, self.error = "", None
+
+
+def fit_text(text, font, max_width):
+    """Recorta el texto con '...' para que quepa en max_width píxeles."""
+    if font.size(text)[0] <= max_width:
+        return text
+    while text and font.size(text + "...")[0] > max_width:
+        text = text[:-1]
+    return text + "..."
 
 
 def wrap_text(text, font, max_width):
@@ -58,6 +66,10 @@ def build_fresh_state():
 
 
 def main():
+    # pygame se importa aquí y no arriba: los procesos del generador de dataset
+    # re-importan este módulo en Windows y no deben abrir pygame cada uno.
+    import pygame
+
     pygame.init()
     pygame.display.set_caption("RtG-AI // Pipeline")
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
@@ -78,7 +90,7 @@ def main():
                     orchestrator.request_stop()
                 closing = True
             elif event.type == pygame.VIDEORESIZE:
-                screen = pygame.display.set_mode((event.w, event.h), pygame.RESIZABLE)
+                screen = pygame.display.get_surface()  # pygame ya redimensionó la ventana
             elif event.type == pygame.KEYDOWN:
                 if pending and pygame.K_1 <= event.key <= pygame.K_9:
                     idx = event.key - pygame.K_1
@@ -109,13 +121,12 @@ def main():
                 ev.status, ev.percent, ev.message, ev.error
             )
             if ev.status == StageStatus.FAILED and ev.error:
-                print(f"[{ev.stage_name}] ERROR:\n{ev.error}")
-            elif ev.message and ev.stage_name == "dataset_generator" and ev.percent >= 100:
-                print(ev.message)
+                print(f"[{ev.stage_name}] ERROR:\n{ev.error}", file=sys.stderr)
 
         pending.extend(orchestrator.poll_messages())
 
         if not orchestrator.is_running():
+            pending.clear()  # preguntas que quedaron sin responder al detener
             if closing:
                 pygame.quit()
                 sys.exit()
@@ -128,7 +139,7 @@ def main():
         width, height = screen.get_size()
 
         screen.fill(BG)
-        title = "RtG-AI Pipeline" if started else "RtG-AI Pipeline — ESPACIO iniciar, R reiniciar, ESC salir"
+        title = "RtG-AI Pipeline — ESPACIO iniciar, R reiniciar, ESC salir"
         screen.blit(font.render(title, True, FG), (20, 16))
 
         y = 60
@@ -141,11 +152,12 @@ def main():
             bx, by, bh = 220, y + 2, 16
             pygame.draw.rect(screen, BAR_BG, (bx, by, bar_w, bh))
             pygame.draw.rect(screen, color, (bx, by, int(bar_w * (v.percent / 100)), bh))
-            screen.blit(font_small.render(v.status.name if v.status else "pendiente", True, color), (bx + bar_w + 10, y))
+            status_text = v.status.name if v.status else "pendiente"
+            screen.blit(font_small.render(status_text, True, color), (bx + bar_w + 10, y))
 
             msg = v.error if v.error else v.message
             if msg:
-                first_line = msg.splitlines()[0][:90]
+                first_line = fit_text(msg.splitlines()[0], font_small, width - 40)
                 screen.blit(font_small.render(first_line, True, FAIL if v.error else MUTED), (20, y + 22))
             y += 60
 

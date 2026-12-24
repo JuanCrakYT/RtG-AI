@@ -1,5 +1,9 @@
 """
 dev/extractor/keybinds.py
+
+Recorre dev/json/*.json, junta todos los caracteres que aparecen en valores de
+"ActivationKey" (a nivel de carácter, porque el vocabulario de salida es de
+caracteres) y los guarda en dev/tokens.json -> Characters.keybinds.
 """
 
 import sys
@@ -8,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from extractor.extractor import (
-    DEV_DIR, JSON_DIR, TOKENS_PATH,
+    JSON_DIR, TOKENS_PATH,
     load_json, dump_pretty,
 )
 

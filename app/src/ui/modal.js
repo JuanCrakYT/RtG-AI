@@ -1,19 +1,30 @@
 /**
  * modal.js
  *
- * Simple accessible modal/dialog utility.
- * Creates modal overlays with focus trapping and keyboard support.
+ * Utilidad de diálogos modales accesibles (confirm / prompt).
+ * Un solo overlay compartido; cada show() reemplaza el contenido anterior.
+ *
+ * Reglas que evitan los bugs clásicos de este patrón:
+ * - El vaciado del overlay tras la animación de cierre se cancela si mientras
+ *   tanto se abrió otro modal (confirm -> prompt encadenados).
+ * - Todo modal se puede cerrar con Escape, con el botón de cancelar o
+ *   haciendo clic fuera de la ventana.
+ * - Escape lo consume el modal (no cierra además los drawers de debajo).
+ * - El foco queda atrapado dentro del modal mientras está abierto.
  */
 
 import { logger } from "../core/log.js";
+
+const CLOSE_ANIMATION_MS = 200;
+const FOCUSABLE =
+    "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
 
 const modal = {
     overlay: null,
     currentModal: null,
     previousFocus: null,
-    boundKeyDown: null,
-    boundFocusTrap: null,
     _initialized: false,
+    _clearTimer: null,
     _focusRafId: null,
 
     initialize() {
@@ -22,9 +33,26 @@ const modal = {
             return;
         }
         logger.log("INIT", "modal initializing");
+
         this.createOverlay();
-        this.boundKeyDown = this.handleKeyDown.bind(this);
-        this.boundFocusTrap = this.trapFocus.bind(this);
+
+        this.boundKeyDown = (event) => this.handleKeyDown(event);
+        this.boundFocusIn = (event) => this.handleFocusIn(event);
+
+        // Clic en el fondo (fuera de la ventana) = cancelar.
+        // Se usa mousedown+click sobre el mismo objetivo para que arrastrar
+        // un texto desde dentro del input hacia afuera no cierre el modal.
+        let pressedOnBackdrop = false;
+        this.overlay.addEventListener("mousedown", (event) => {
+            pressedOnBackdrop = event.target === this.overlay;
+        });
+        this.overlay.addEventListener("click", (event) => {
+            if (pressedOnBackdrop && event.target === this.overlay) {
+                this.close(false);
+            }
+            pressedOnBackdrop = false;
+        });
+
         this._initialized = true;
         logger.log("INIT", "modal initialized");
     },
@@ -33,19 +61,36 @@ const modal = {
         if (this.overlay) return;
         this.overlay = document.createElement("div");
         this.overlay.className = "modal-overlay";
-        this.overlay.setAttribute("role", "dialog");
-        this.overlay.setAttribute("aria-modal", "true");
         this.overlay.setAttribute("aria-hidden", "true");
         document.body.appendChild(this.overlay);
     },
 
+    isOpen() {
+        return this.currentModal !== null;
+    },
+
     show(content, options = {}) {
+        if (!this._initialized) this.initialize();
+
+        // Si ya hay un modal abierto se cierra como cancelado antes de abrir otro.
+        if (this.currentModal) {
+            this.close(false, { restoreFocus: false });
+        }
+
         return new Promise((resolve) => {
-            this.previousFocus = document.activeElement;
+            // Cancela el vaciado pendiente de un cierre anterior: si no, borraría
+            // el contenido de ESTE modal 200 ms después de abrirlo.
+            this._cancelPendingClear();
+
+            const isFirstFocus = !this.previousFocus || !this.previousFocus.isConnected;
+            if (isFirstFocus) {
+                this.previousFocus = document.activeElement;
+            }
 
             const modalElement = document.createElement("div");
             modalElement.className = "modal";
-            modalElement.setAttribute("role", "document");
+            modalElement.setAttribute("role", options.role || "dialog");
+            modalElement.setAttribute("aria-modal", "true");
 
             if (options.className) {
                 modalElement.classList.add(options.className);
@@ -53,18 +98,21 @@ const modal = {
 
             modalElement.innerHTML = content;
 
-            this.overlay.innerHTML = "";
-            this.overlay.appendChild(modalElement);
+            const title = modalElement.querySelector(".modal-title");
+            if (title) {
+                title.id = `modal-title-${Date.now()}`;
+                modalElement.setAttribute("aria-labelledby", title.id);
+            }
 
+            this.overlay.replaceChildren(modalElement);
             this.overlay.setAttribute("aria-hidden", "false");
             this.overlay.classList.add("visible");
-
             document.body.classList.add("modal-open");
 
-            document.addEventListener("keydown", this.boundKeyDown);
-            document.addEventListener("focus", this.boundFocusTrap, true);
+            // Captura: el modal ve las teclas antes que los drawers de debajo.
+            document.addEventListener("keydown", this.boundKeyDown, true);
+            document.addEventListener("focusin", this.boundFocusIn, true);
 
-            // Attach click handlers to modal buttons
             const confirmButton = modalElement.querySelector("[data-modal-confirm]");
             const cancelButton = modalElement.querySelector("[data-modal-cancel]");
 
@@ -74,72 +122,81 @@ const modal = {
             confirmButton?.addEventListener("click", handleConfirm);
             cancelButton?.addEventListener("click", handleCancel);
 
-            // Focus management: NO autofocus in HTML, only JS after DOM insertion
-            const focusTarget = modalElement.querySelector("button, input, select, textarea, [tabindex]:not([tabindex='-1'])");
-            // Use requestAnimationFrame to ensure modal is rendered before focusing
-            this._focusRafId = requestAnimationFrame(() => {
-                focusTarget?.focus();
-            });
-
             this.currentModal = {
                 element: modalElement,
                 resolve,
                 onClose: options.onClose,
-                handleConfirm,
-                handleCancel,
-                focusRafId: this._focusRafId
+                getValue: options.getValue,
             };
 
-            if (options.onShow) {
-                options.onShow(modalElement);
-            }
+            // Se enfoca después de pintar. Prioridad: input > cancelar > primer botón.
+            const focusTarget =
+                modalElement.querySelector("input, textarea, select") ||
+                cancelButton ||
+                modalElement.querySelector(FOCUSABLE);
+            this._focusRafId = requestAnimationFrame(() => {
+                this._focusRafId = null;
+                focusTarget?.focus();
+            });
+
+            options.onShow?.(modalElement);
         });
     },
 
-    close(result = null) {
-        if (!this.currentModal) return;
+    /**
+     * Cierra el modal actual y resuelve su promesa.
+     * `result`: true (confirmar), false (cancelar). Si el modal define getValue,
+     * se evalúa ANTES de desmontar el DOM y se pasa como segundo dato interno.
+     */
+    close(result = false, { restoreFocus = true } = {}) {
+        const current = this.currentModal;
+        if (!current) return;
+        this.currentModal = null;
 
-        // Cancel any pending focus rAF from this modal
-        if (this.currentModal.focusRafId) {
-            cancelAnimationFrame(this.currentModal.focusRafId);
-        }
-        if (this._focusRafId) {
+        if (this._focusRafId !== null) {
             cancelAnimationFrame(this._focusRafId);
+            this._focusRafId = null;
         }
 
-        const { element, resolve, onClose, handleConfirm, handleCancel } = this.currentModal;
+        // El valor se lee mientras el DOM sigue montado.
+        const value = result === true && current.getValue ? current.getValue(current.element) : undefined;
+
+        document.removeEventListener("keydown", this.boundKeyDown, true);
+        document.removeEventListener("focusin", this.boundFocusIn, true);
 
         this.overlay.classList.remove("visible");
         this.overlay.setAttribute("aria-hidden", "true");
-
         document.body.classList.remove("modal-open");
 
-        document.removeEventListener("keydown", this.boundKeyDown);
-        document.removeEventListener("focus", this.boundFocusTrap, true);
+        // Vacía el overlay cuando termina la animación, salvo que se abra otro modal.
+        this._clearTimer = setTimeout(() => {
+            this._clearTimer = null;
+            if (!this.currentModal) {
+                this.overlay.replaceChildren();
+            }
+        }, CLOSE_ANIMATION_MS);
 
-        const confirmButton = element.querySelector("[data-modal-confirm]");
-        const cancelButton = element.querySelector("[data-modal-cancel]");
-        confirmButton?.removeEventListener("click", handleConfirm);
-        cancelButton?.removeEventListener("click", handleCancel);
-
-        if (onClose) {
-            onClose(result);
+        if (restoreFocus) {
+            const target = this.previousFocus;
+            this.previousFocus = null;
+            if (target && target.isConnected) target.focus();
         }
 
-        if (result === true) {
-            logger.log("MODAL", "user confirmed");
-        } else if (result === false) {
-            logger.log("MODAL", "user cancelled");
+        try {
+            current.onClose?.(result);
+        } catch (error) {
+            logger.error("MODAL", "onClose handler failed", error);
         }
 
-        resolve(result);
+        logger.log("MODAL", result === true ? "user confirmed" : "user cancelled");
+        current.resolve(result === true ? { confirmed: true, value } : { confirmed: false, value: undefined });
+    },
 
-        setTimeout(() => {
-            this.overlay.innerHTML = "";
-        }, 200);
-
-        this.previousFocus?.focus();
-        this.currentModal = null;
+    _cancelPendingClear() {
+        if (this._clearTimer !== null) {
+            clearTimeout(this._clearTimer);
+            this._clearTimer = null;
+        }
     },
 
     handleKeyDown(event) {
@@ -147,164 +204,170 @@ const modal = {
 
         if (event.key === "Escape") {
             event.preventDefault();
+            event.stopPropagation(); // no cierra además drawers/sidebar
             this.close(false);
             return;
         }
 
         if (event.key === "Tab") {
-            this.trapFocus(event);
+            this.trapTab(event);
         }
     },
 
-    trapFocus(event) {
+    trapTab(event) {
+        const focusable = [...this.currentModal.element.querySelectorAll(FOCUSABLE)];
+        if (focusable.length === 0) {
+            event.preventDefault();
+            return;
+        }
+
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey && (active === first || !this.currentModal.element.contains(active))) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (active === last || !this.currentModal.element.contains(active))) {
+            event.preventDefault();
+            first.focus();
+        }
+    },
+
+    // Si el foco escapa del modal (clic en la página, lector de pantalla), lo devuelve.
+    handleFocusIn(event) {
         if (!this.currentModal) return;
-
-        const modalElement = this.currentModal.element;
-        const focusableElements = modalElement.querySelectorAll(
-            "button, input, select, textarea, [tabindex]:not([tabindex='-1'])"
-        );
-
-        if (focusableElements.length === 0) return;
-
-        const firstElement = focusableElements[0];
-        const lastElement = focusableElements[focusableElements.length - 1];
-
-        if (event.shiftKey && document.activeElement === firstElement) {
-            event.preventDefault();
-            lastElement.focus();
-        } else if (!event.shiftKey && document.activeElement === lastElement) {
-            event.preventDefault();
-            firstElement.focus();
+        const element = this.currentModal.element;
+        if (!element.contains(event.target)) {
+            (element.querySelector(FOCUSABLE) || element).focus();
         }
     },
 
-    confirm(options = {}) {
+    /**
+     * Confirmación Sí/No. Devuelve true solo si el usuario confirma.
+     * Todos los textos son texto plano (se escapan), nunca HTML del llamador.
+     */
+    async confirm(options = {}) {
         const {
             title = "",
             message = "",
-            confirmText = "Yes",
-            cancelText = "No",
+            confirmText = "OK",
+            cancelText = "Cancel",
             danger = false,
-            icon = null
+            icon = null,
         } = options;
 
         logger.log("MODAL", "opened confirm dialog");
         const iconHtml = icon ? `<div class="modal-icon">${icon}</div>` : "";
-        const dangerClass = danger ? "modal-danger" : "";
 
-        // Button order: Confirm (Sí) on LEFT, Cancel (No) on RIGHT
         const content = `
-            <div class="modal-content ${dangerClass}">
+            <div class="modal-content ${danger ? "modal-danger" : ""}">
                 ${iconHtml}
-                ${title ? `<h2 class="modal-title">${title}</h2>` : ""}
-                ${message ? `<p class="modal-message">${message}</p>` : ""}
+                ${title ? `<h2 class="modal-title">${escapeHtml(title)}</h2>` : ""}
+                ${message ? `<p class="modal-message">${escapeHtml(message)}</p>` : ""}
                 <div class="modal-actions">
-                    <button type="button" class="modal-button modal-button-confirm ${danger ? "danger" : ""}" data-modal-confirm>
-                        ${confirmText}
-                    </button>
-                    <button type="button" class="modal-button modal-button-cancel" data-modal-cancel>
-                        ${cancelText}
-                    </button>
+                    <button type="button" class="modal-button modal-button-confirm ${danger ? "danger" : ""}" data-modal-confirm>${escapeHtml(confirmText)}</button>
+                    <button type="button" class="modal-button modal-button-cancel" data-modal-cancel>${escapeHtml(cancelText)}</button>
                 </div>
             </div>
         `;
 
-        return this.show(content).then((result) => {
-            if (result === true) return true;
-            return false;
-        });
+        const { confirmed } = await this.show(content);
+        return confirmed;
     },
 
-    prompt(options = {}) {
+    /**
+     * Pide un texto. Devuelve el string escrito si se confirma, o null si se cancela.
+     * `messageHtml` es HTML ya construido por el llamador (debe escapar lo suyo);
+     * `message` es texto plano.
+     * `validate(value)` devuelve true si es válido, o un string con el error a mostrar.
+     */
+    async prompt(options = {}) {
         const {
             title = "",
             message = "",
+            messageHtml = "",
             placeholder = "",
             inputType = "text",
-            confirmText = "Confirm",
+            confirmText = "OK",
             cancelText = "Cancel",
             validate = null,
             errorMessage = "",
-            autofocus = true
         } = options;
 
         logger.log("MODAL", "opened prompt dialog");
-        let inputId = `modal-prompt-input-${Date.now()}`;
+        const inputId = `modal-prompt-input-${Date.now()}`;
+        const body = messageHtml || (message ? escapeHtml(message) : "");
 
-        // Button order: Confirm (Sí) on LEFT, Cancel (No) on RIGHT
         const content = `
             <div class="modal-content modal-prompt">
-                ${title ? `<h2 class="modal-title">${title}</h2>` : ""}
-                ${message ? `<p class="modal-message">${message}</p>` : ""}
+                ${title ? `<h2 class="modal-title">${escapeHtml(title)}</h2>` : ""}
+                ${body ? `<p class="modal-message">${body}</p>` : ""}
                 <div class="modal-input-wrapper">
                     <input
-                        type="${inputType}"
+                        type="${escapeHtml(inputType)}"
                         id="${inputId}"
                         class="modal-input"
-                        placeholder="${placeholder}"
+                        placeholder="${escapeHtml(placeholder)}"
                         autocomplete="off"
                         spellcheck="false"
+                        inputmode="${inputType === "number" ? "numeric" : "text"}"
                     >
-                    ${errorMessage ? `<p class="modal-error" aria-live="polite"></p>` : ""}
+                    <p class="modal-error" aria-live="polite"></p>
                 </div>
                 <div class="modal-actions">
-                    <button type="button" class="modal-button modal-button-confirm" data-modal-confirm disabled>
-                        ${confirmText}
-                    </button>
-                    <button type="button" class="modal-button modal-button-cancel" data-modal-cancel>
-                        ${cancelText}
-                    </button>
+                    <button type="button" class="modal-button modal-button-confirm" data-modal-confirm disabled>${escapeHtml(confirmText)}</button>
+                    <button type="button" class="modal-button modal-button-cancel" data-modal-cancel>${escapeHtml(cancelText)}</button>
                 </div>
             </div>
         `;
 
-        return this.show(content, {
-            onShow: (modalElement) => {
-                const input = modalElement.querySelector(`#${inputId}`);
-                const confirmButton = modalElement.querySelector("[data-modal-confirm]");
-                const errorElement = modalElement.querySelector(".modal-error");
+        const { confirmed, value } = await this.show(content, {
+            getValue: (element) => element.querySelector(`#${inputId}`)?.value ?? "",
+            onShow: (element) => {
+                const input = element.querySelector(`#${inputId}`);
+                const confirmButton = element.querySelector("[data-modal-confirm]");
+                const errorElement = element.querySelector(".modal-error");
 
-                const checkInput = () => {
-                    const value = input.value;
-                    let isValid = true;
+                const check = () => {
+                    const raw = input.value;
+                    let valid;
                     let error = "";
 
                     if (validate) {
-                        const validation = validate(value);
-                        isValid = validation === true;
-                        error = isValid ? "" : (validation || errorMessage);
+                        const verdict = validate(raw);
+                        valid = verdict === true;
+                        error = valid ? "" : (typeof verdict === "string" ? verdict : errorMessage);
                     } else {
-                        isValid = value.trim().length > 0;
-                        error = isValid ? "" : errorMessage;
+                        valid = raw.trim().length > 0;
                     }
 
-                    confirmButton.disabled = !isValid;
-                    if (errorElement) {
-                        errorElement.textContent = error;
-                    }
+                    confirmButton.disabled = !valid;
+                    // El error solo se muestra cuando ya escribió algo.
+                    errorElement.textContent = raw.length > 0 ? error : "";
                 };
 
-                input.addEventListener("input", checkInput);
-                input.addEventListener("keydown", (e) => {
-                    if (e.key === "Enter" && !confirmButton.disabled) {
-                        e.preventDefault();
+                input.addEventListener("input", check);
+                input.addEventListener("keydown", (event) => {
+                    if (event.key === "Enter" && !confirmButton.disabled) {
+                        event.preventDefault();
                         confirmButton.click();
                     }
                 });
-
-                // Focus is handled by show() via its rAF - no duplicate rAF here
-            }
-        }).then((result) => {
-            // Capture input value BEFORE close() clears currentModal
-            if (result === true && this.currentModal) {
-                const input = this.currentModal.element.querySelector(`#${inputId}`);
-                logger.log("MODAL", "prompt validation passed");
-                return input?.value ?? "";
-            }
-            logger.log("MODAL", "user cancelled prompt");
-            return null;
+            },
         });
-    }
+
+        return confirmed ? value : null;
+    },
 };
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+}
 
 export { modal };

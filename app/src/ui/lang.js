@@ -14,6 +14,8 @@
 
 const LANG_JSON_PATH = new URL("../../lang.json", import.meta.url).href;
 
+const LANGUAGE_STORAGE_KEY = "rtg-ai:language";
+
 const lang = {
     data: null,
     currentLanguage: "es",
@@ -21,6 +23,29 @@ const lang = {
 
     async initialize() {
         await this.loadData();
+        this.currentLanguage = this.detectInitialLanguage();
+        document.documentElement.setAttribute("lang", this.currentLanguage);
+    },
+
+    // Prioridad: idioma guardado > idioma del navegador > español.
+    detectInitialLanguage() {
+        const available = this.getAvailableLanguages();
+        let saved = null;
+
+        try {
+            saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+        } catch (error) {
+            // Sin almacenamiento: se usa el idioma del navegador.
+        }
+
+        if (saved && available.includes(saved)) return saved;
+
+        for (const candidate of navigator.languages ?? [navigator.language]) {
+            const base = String(candidate ?? "").toLowerCase().split("-")[0];
+            if (available.includes(base)) return base;
+        }
+
+        return this.fallbackLanguage;
     },
 
     async loadData() {
@@ -55,9 +80,17 @@ const lang = {
     },
 
     setLanguage(language) {
-        if (!language) return;
+        if (!language || !this.getAvailableLanguages().includes(language)) return;
 
         this.currentLanguage = language;
+        document.documentElement.setAttribute("lang", language);
+
+        try {
+            localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+        } catch (error) {
+            // Se aplica igual en esta sesión.
+        }
+
         this.applyToDocument();
     },
 
@@ -93,12 +126,14 @@ const lang = {
             const key = element.getAttribute("data-i18n");
             if (!key) return;
 
-            const value = this.t(key);
-            if (element.tagName === "INPUT" && element.type === "text") {
-                element.placeholder = value;
-            } else {
-                element.textContent = value;
-            }
+            element.textContent = this.t(key);
+        });
+
+        document.querySelectorAll("[data-i18n-placeholder]").forEach((element) => {
+            const key = element.getAttribute("data-i18n-placeholder");
+            if (!key) return;
+
+            element.setAttribute("placeholder", this.t(key));
         });
 
         document.querySelectorAll("[data-i18n-title]").forEach((element) => {

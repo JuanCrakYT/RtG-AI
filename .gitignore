@@ -184,5 +184,7 @@ cython_debug/
 .kilo/
 .vscode/
 
-# Code Output
-dev/dataset/output/*
+# Salidas locales del pipeline (se regeneran con dev/main.py)
+dev/dataset/output/
+dev/checkpoints/
+dev/logs/

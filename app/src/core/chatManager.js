@@ -77,7 +77,7 @@ const chatManager = {
 
         const conversation = {
             id: crypto.randomUUID(),
-            title: "Nueva conversación",
+            title: "", // vacío = sin título aún; la UI muestra el texto traducido "new-chat"
             messages: [],
             createdAt: Date.now(),
             updatedAt: Date.now()
@@ -102,6 +102,13 @@ const chatManager = {
             return this.createConversation();
         }
 
+        // Al salir de una conversación vacía (recién creada y sin usar) se descarta.
+        const previous = this.getCurrentConversation();
+        if (previous && previous.id !== conversationId && this.isConversationEmpty(previous)) {
+            this.conversations = this.conversations.filter((c) => c.id !== previous.id);
+            this.saveAll();
+        }
+
         this.currentConversationId = conversationId;
         await this.saveCurrent();
         this.notifyUpdate();
@@ -110,14 +117,20 @@ const chatManager = {
         return conversation;
     },
 
-    addMessage(message) {
-        const conversation = this.getCurrentConversation();
+    /**
+     * Agrega un mensaje. Con `conversationId` se guarda en ESA conversación
+     * (la respuesta de la IA llega tarde: el usuario pudo haber cambiado de chat).
+     */
+    addMessage(message, conversationId = null) {
+        const conversation = conversationId
+            ? this.conversations.find((c) => c.id === conversationId)
+            : this.getCurrentConversation();
         if (!conversation) return false;
 
         conversation.messages.push(message);
         conversation.updatedAt = Date.now();
 
-        if (conversation.messages.length === 1) {
+        if (conversation.messages.length === 1 && message.role === "user") {
             conversation.title = this.generateTitle(message.content);
         }
 
@@ -139,9 +152,37 @@ const chatManager = {
         return trimmed + (text.length > 50 ? "..." : "");
     },
 
-    async loadCurrentConversation() {
-        await this.loadConversations();
+    /**
+     * Devuelve la última build generada en la conversación (o null).
+     */
+    getLastBuild(conversationId) {
+        const messages = this.getMessages(conversationId);
+        for (let index = messages.length - 1; index >= 0; index--) {
+            if (Array.isArray(messages[index].build)) return messages[index].build;
+        }
+        return null;
+    },
+
+    /**
+     * Guarda cambios hechos directamente sobre un mensaje (p. ej. el feedback).
+     */
+    persist() {
+        this.saveAll();
+    },
+
+    /**
+     * Vacía los mensajes de una conversación manteniéndola abierta.
+     */
+    resetConversation(conversationId) {
+        const conversation = this.conversations.find((c) => c.id === conversationId);
+        if (!conversation) return false;
+
+        conversation.messages = [];
+        conversation.title = "";
+        conversation.updatedAt = Date.now();
+        this.saveAll();
         this.notifyUpdate();
+        return true;
     },
 
     notifyUpdate() {
@@ -171,6 +212,7 @@ const chatManager = {
     },
 
     deleteConversation(conversationId) {
+        // Devuelve true si la conversación existía y se borró.
         const index = this.conversations.findIndex((c) => c.id === conversationId);
         if (index === -1) return false;
 
@@ -178,7 +220,7 @@ const chatManager = {
         this.conversations.splice(index, 1);
 
         if (wasCurrent) {
-            this.currentConversationId = this.conversations[0]?.id ?? null;
+            this.currentConversationId = this.getConversations()[0]?.id ?? null;
             this.saveCurrent();
         }
 
